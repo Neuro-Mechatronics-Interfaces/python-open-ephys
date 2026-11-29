@@ -351,10 +351,10 @@ def main():
     # Resolve final values: CLI → config → hard default
     data_path   = args.data_path   or cfg.get("data_path")   or str(_DEFAULT_DATA)
     labels_path = args.labels_path or cfg.get("labels_path") or None
-    save_path   = args.save_path   or cfg.get("save_path")   or None
+    save_path   = args.save_path   or cfg.get("dataset_path") or cfg.get("save_path") or None
     window_ms   = args.window_ms   or int(cfg.get("window_ms", 200))
     step_ms     = args.step_ms     or int(cfg.get("step_ms",   50))
-    verbose     = args.verbose     or (cfg.get("verbose", "false").lower() == "true")
+    verbose     = args.verbose     or (str(cfg.get("verbose", False)).lower() == "true")
 
     # Validate that data file exists before we try to load it
     if not Path(data_path).exists():

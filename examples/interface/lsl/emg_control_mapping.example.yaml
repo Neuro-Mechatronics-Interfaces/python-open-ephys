@@ -1,0 +1,19 @@
+stream_name: SimulatedForearmEMG
+stream_type: EMG
+window_ms: 200
+
+# Optional list of zero-based channels for PCA. Omit to use all channels.
+# channels: [0, 1, 2, 3, 8, 9, 10, 11]
+
+# Optional groups for RMS control. Omit to use the first and second halves.
+# flexion_channels: [0, 1, 2, 3]
+# extension_channels: [8, 9, 10, 11]
+
+control:
+  # Change to rms to use the channel-group difference without PCA calibration.
+  mode: latent
+  # Optional gain. Defaults to 1 for latent control and 0.04 for RMS.
+  # gain: 1.0
+line_game:
+  line_width: 0.25
+  speed: 1.0

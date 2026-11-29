@@ -61,6 +61,63 @@ def _write_continuous_block(
     np.save(folder / "timestamps.npy", np.asarray(timestamps, dtype=np.float64))
 
 
+def test_playback_preserves_positional_options_and_selects_channels(tmp_path, monkeypatch):
+    from pyoephys.interface import OEBinPlaybackClient
+    from pyoephys.interface import _playback_client
+
+    source = _write_oebin_session(tmp_path, {
+        "continuous": [{
+            "sample_rate": 1000,
+            "num_channels": 3,
+            "channels": [{"channel_name": name, "bit_volts": 1, "units": "uV"} for name in ("A", "B", "C")],
+        }],
+    })
+    samples = np.arange(12).reshape(4, 3)
+    _write_continuous_block(tmp_path, samples, np.arange(4))
+    client = OEBinPlaybackClient(source, "Existing name", 2, False, False, False, 100, channels=[2, 0])
+
+    assert client.stream_name == "Existing name"
+    assert client.channel_names == ["C", "A"]
+    assert client.get_latest_window().shape == (2, 0)
+    client.start()
+    client._thread.join(timeout=2)
+    assert client.is_done()
+    np.testing.assert_array_equal(client.get_latest_window(2), samples[-2:, [2, 0]].T)
+
+    chunks = []
+    metadata = {}
+
+    class Outlet:
+        def __init__(self, info):
+            metadata.update(type=info.type(), channels=info.channel_count())
+
+        def push_chunk(self, chunk, timestamp):
+            chunks.append((chunk.copy(), timestamp))
+
+    monkeypatch.setattr(_playback_client, "StreamOutlet", Outlet)
+    monkeypatch.setattr(_playback_client, "local_clock", lambda: 42.0)
+    publisher = OEBinPlaybackClient(
+        source, block_size=4, use_recorded_timestamps=False, channels=[2, 0], stream_type="Custom"
+    )
+    publisher._run_loop()
+    assert metadata == {"type": "Custom", "channels": 2}
+    chunk, timestamp = chunks[0]
+    assert timestamp == pytest.approx(42.003)
+    np.testing.assert_array_equal(chunk, samples[:, [2, 0]])
+
+
+def test_synthetic_gesture_recording_uses_session_and_label_formats(tmp_path):
+    from pyoephys.io import create_synthetic_gesture_recording, parse_event_file
+
+    recording, events = create_synthetic_gesture_recording(tmp_path, n_channels=3, fs=2000, segment_sec=0.5)
+    session = load_open_ephys_session(recording)
+    assert session["amplifier_data"].shape == (3, 7000)
+    assert session["sample_rate"] == 2000
+    parsed = parse_event_file(events)
+    assert set(parsed["label"]) == {"rest", "fist", "open_hand"}
+    np.testing.assert_array_equal(parsed["sample_index"], np.arange(7) * 1000)
+
+
 def test_load_session_converts_sample_counter_timestamps(tmp_path):
     session_dir = tmp_path / "session"
     session_dir.mkdir()

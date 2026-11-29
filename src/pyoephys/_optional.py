@@ -8,7 +8,7 @@ Usage pattern:
     np, _ = optional_import("numpy")  # required at runtime -> raises clean ImportError
     torch, have_torch = optional_import("torch", allow_none=True)
     if not have_torch:
-        raise ImportError("Install with: pip install 'pyoephys[ml]'")
+        raise ImportError("Install with: pip install 'python-oephys[ml]'")
 
 For GUI modules, import inside functions so headless users don't pay the import cost.
 """
@@ -34,5 +34,5 @@ def optional_import(modname: str, *, allow_none: bool = False) -> Tuple[Any, boo
         raise ImportError(
             f"Optional dependency '{modname}' is not installed. "
             f"Install the extra that provides it, e.g.: "
-            f"pip install 'pyoephys[gui]' or 'pyoephys[ml]'. Original error: {e}"
+            f"pip install 'python-oephys[gui]' or 'python-oephys[ml]'. Original error: {e}"
         )

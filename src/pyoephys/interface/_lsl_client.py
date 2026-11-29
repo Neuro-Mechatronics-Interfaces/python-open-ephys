@@ -268,11 +268,12 @@ class LSLClient:
 
     # -------------- lifecycle ----------------
 
-    def start(self) -> None:
+    def start(self, *, stream_info=None) -> None:
+        """Start receiving from a resolved stream, or resolve using the configured filters."""
         if self._thread and self._thread.is_alive():
             return
 
-        info = self._resolve_stream()
+        info = self._resolve_stream() if stream_info is None else stream_info
         self._inlet = StreamInlet(info, max_buflen=int(self.buffer_seconds) + 5)
 
         # meta
@@ -287,6 +288,7 @@ class LSLClient:
         self._count = 0
 
         self._stop.clear()
+        self.ready_event.clear()
         self._thread = threading.Thread(target=self._run_loop, name="LSLClient", daemon=True)
         self._thread.start()
         if self.verbose:
@@ -318,12 +320,10 @@ class LSLClient:
             end = self._widx
             start = (end - n) % self._buf_t.size
             if start < end:
-                y = self._buf_y[:, start:end]
-                t = self._buf_t[start:end]
-            else:
-                y = np.hstack((self._buf_y[:, start:], self._buf_y[:, :end]))
-                t = np.concatenate((self._buf_t[start:], self._buf_t[:end]))
-        return y.copy(), t.copy()
+                return self._buf_y[:, start:end].copy(), self._buf_t[start:end].copy()
+            y = np.concatenate((self._buf_y[:, start:], self._buf_y[:, :end]), axis=1)
+            t = np.concatenate((self._buf_t[start:], self._buf_t[:end]))
+            return y, t
 
     def get_latest_window(self, window_ms: int) -> np.ndarray:
         """Return the latest ``window_ms`` milliseconds of data as shape (C, samples).
@@ -406,6 +406,12 @@ class LSLClient:
         N = self._buf_t.size
 
         with self._lock:
+            if B >= N:
+                self._buf_y[:, :] = y[:, -N:]
+                self._buf_t[:] = t[-N:]
+                self._widx = 0
+                self._count = N
+                return
             end = (self._widx + B) % N
             if self._widx + B <= N:
                 self._buf_y[:, self._widx : self._widx + B] = y

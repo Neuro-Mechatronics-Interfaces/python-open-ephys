@@ -14,7 +14,7 @@ pip install -e .
 # 1. Build a windowed feature dataset from your recording
 python 1_build_dataset.py
 
-# 2. Train the CNN-LSTM gesture classifier
+# 2. Train the EMG classifier
 python 2_train_model.py
 
 # 3a. Evaluate on the recorded data (offline)
@@ -62,7 +62,8 @@ predict.py                                  3_predict_realtime.py
 | File | Purpose |
 |------|---------|
 | `1_build_dataset.py` | Segments recordings into windowed feature matrices |
-| `2_train_model.py` | Trains a CNN-LSTM classifier and saves the model |
+| `0_generate_synthetic_data.py` | Generates a labeled synthetic recording for smoke tests |
+| `2_train_model.py` | Trains an EMG classifier and saves the model |
 | `predict.py` | Offline prediction + accuracy evaluation on a recording |
 | `3_predict_realtime.py` | Real-time prediction over a ZMQ stream from Open Ephys GUI |
 | `.gesture_config.example` | Template config file (copy to `.gesture_config`) |
@@ -72,6 +73,20 @@ predict.py                                  3_predict_realtime.py
 ---
 
 ## Data Formats
+
+### Synthetic recording
+
+From this directory, run the offline pipeline with generated EMG and labels:
+
+```bash
+python 0_generate_synthetic_data.py
+python 1_build_dataset.py --data_path data/synthetic_gestures/synthetic_gestures.npz --labels_path data/synthetic_gestures/emg.txt --save_path data/synthetic_gestures/training_dataset.npz --overwrite
+python 2_train_model.py --dataset_path data/synthetic_gestures/training_dataset.npz --root_dir data/synthetic_model --num_epochs 10 --val_interval 1 --no-kfold --overwrite
+python predict.py --data_path data/synthetic_gestures/synthetic_gestures.npz --labels_path data/synthetic_gestures/emg.txt --model_dir data/synthetic_model/model
+```
+
+The generated labels are rest, fist, and open hand. Use this recording to check
+that the tools work together.
 
 ### Labels file (`emg.txt` / `labels.csv`)
 
@@ -107,7 +122,11 @@ All parameters can be set via CLI arguments or in a `.gesture_config` file
 | `dataset_path` | `data/gestures/training_dataset.npz` | Feature dataset output |
 | `window_ms` | `200` | Analysis window length (ms) |
 | `step_ms` | `50` | Step between windows (ms) |
-| `kfold` | `true` | K-fold cross-validation during training |
+| `kfold` | `false` | K-fold cross-validation during training. Use `--no-kfold` to override. |
+| `num_epochs` | `3000` | Maximum epochs per run or fold. The example config sets `500`. |
+| `stop_patience` | `5` | Early-stopping patience in validation checks |
+| `learning_rate` | `0.001` | Adam learning rate |
+| `val_interval` | `20` | Epochs between validation checks |
 | `host` | `127.0.0.1` | Open Ephys host IP (real-time only) |
 | `port` | `5556` | ZMQ data port (real-time only) |
 | `smooth_k` | `5` | Prediction smoothing window length |

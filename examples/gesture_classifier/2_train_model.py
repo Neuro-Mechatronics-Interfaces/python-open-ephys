@@ -27,10 +27,9 @@ Usage
 """
 
 import argparse
+import math
 import os
 from pathlib import Path
-
-import numpy as np
 
 from pyoephys.io import load_simple_config, load_dataset
 from pyoephys.ml import ModelManager, EMGClassifier, write_training_metadata
@@ -57,6 +56,11 @@ def train_model(
     kfold: bool = False,
     overwrite: bool = False,
     verbose: bool = False,
+    *,
+    num_epochs: int = 3000,
+    stop_patience: int = 5,
+    learning_rate: float = 1e-3,
+    val_interval: int = 20,
 ):
     """
     Train an EMG gesture classifier from a pre-built .npz dataset.
@@ -73,6 +77,9 @@ def train_model(
     overwrite    : Retrain even if a model already exists.
     verbose      : Print extra diagnostic information.
     """
+    if min(num_epochs, stop_patience, val_interval) < 1 or not math.isfinite(learning_rate) or learning_rate <= 0:
+        raise ValueError("Training limits and learning rate must be positive and finite.")
+
     # ── Resolve paths ─────────────────────────────────────────────────────
     if dataset_path is None:
         dataset_path = str(_DEFAULT_DATASET)
@@ -100,7 +107,18 @@ def train_model(
     feat_names = ds_meta["feature_names"]
 
     # ── ModelManager ──────────────────────────────────────────────────────
-    manager = ModelManager(root_dir=root_dir, label=label, model_cls=EMGClassifier)
+    manager = ModelManager(
+        root_dir=root_dir,
+        label=label,
+        model_cls=EMGClassifier,
+        verbose=verbose,
+        config={"hyperparameters": {
+            "num_epochs": num_epochs,
+            "stop_patience": stop_patience,
+            "learning_rate": learning_rate,
+            "val_interval": val_interval,
+        }},
+    )
 
     if kfold:
         print("Running k-fold cross-validation …")
@@ -140,7 +158,7 @@ def train_model(
 # CLI
 # ---------------------------------------------------------------------------
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(
         description="Train an EMG gesture classifier from a .npz dataset.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -155,11 +173,19 @@ def main():
         help=f"Directory for model output (default: {_DEFAULT_ROOT}).",
     )
     p.add_argument("--label",     default="",    help="Model label / output file tag.")
-    p.add_argument("--kfold",     action="store_true", help="K-fold cross-validation mode.")
+    p.add_argument("--kfold", action=argparse.BooleanOptionalAction, help="K-fold cross-validation mode.")
     p.add_argument("--overwrite", action="store_true", help="Retrain even if model exists.")
     p.add_argument("--config_file", default=None)
     p.add_argument("--verbose",   action="store_true")
-    args = p.parse_args()
+    settings = {
+        "num_epochs": (int, "Maximum epochs per training run"),
+        "stop_patience": (int, "Early-stopping patience in validation checks"),
+        "learning_rate": (float, "Adam learning rate"),
+        "val_interval": (int, "Epochs between validation checks"),
+    }
+    for name, (convert, help_text) in settings.items():
+        p.add_argument(f"--{name}", type=convert, help=help_text)
+    args = p.parse_args(argv)
 
     # Optional config file
     cfg = {}
@@ -167,13 +193,23 @@ def main():
     if Path(config_path).is_file():
         cfg = load_simple_config(str(config_path))
 
+    hyperparameters = {}
+    for name, (convert, _) in settings.items():
+        value = getattr(args, name)
+        if value is not None or name in cfg:
+            try:
+                hyperparameters[name] = value if value is not None else convert(cfg[name])
+            except (TypeError, ValueError):
+                p.error(f"Invalid {name} in {config_path}.")
+
     train_model(
         dataset_path=args.dataset_path or cfg.get("dataset_path") or cfg.get("save_path"),
         root_dir=args.root_dir or cfg.get("root_dir"),
         label=args.label or cfg.get("label", ""),
-        kfold=args.kfold,
+        kfold=args.kfold if args.kfold is not None else str(cfg.get("kfold", False)).lower() in {"true", "yes", "1", "on"},
         overwrite=args.overwrite,
-        verbose=args.verbose,
+        verbose=args.verbose or str(cfg.get("verbose", False)).lower() in {"true", "yes", "1", "on"},
+        **hyperparameters,
     )
 
 

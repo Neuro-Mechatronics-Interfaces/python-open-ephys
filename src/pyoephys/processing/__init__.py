@@ -45,6 +45,7 @@ from ._transformations import (
 
 from ._fill import FillStats, fix_missing_emg
 from ._realtime_filter import RealtimeFilter
+from ._realtime_emg import differential_rms_control, filtered_window_rms, split_channel_groups
 from ._channel_qc import ChannelQC, QCParams
 from ._sync import (
     compute_landmark_movement_signal,

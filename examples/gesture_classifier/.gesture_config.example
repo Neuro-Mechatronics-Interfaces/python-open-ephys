@@ -12,7 +12,7 @@ data_path=./data/gestures
 
 # Path to the labels/events file (CSV with Sample Index,Label columns).
 # Auto-discovered alongside data_path when not set.
-labels_path=./data/labels.csv
+# labels_path=./data/gestures/emg.txt
 
 # Directory where the trained model will be saved and loaded from.
 # This is the *root* data directory — model files go in a model/ sub-folder.
@@ -27,7 +27,7 @@ verbose=false
 # ── Dataset Building (1_build_dataset.py) ────────────────────────────────────
 
 # Output path for the windowed feature dataset (.npz).
-dataset_path=./data/training_dataset.npz
+dataset_path=./data/gestures/training_dataset.npz
 
 # Window and step lengths in milliseconds.
 window_ms=200
@@ -37,6 +37,12 @@ step_ms=50
 
 # Use K-Fold Cross Validation (true/false).
 kfold=true
+
+# Bounded training defaults for the example.
+num_epochs=500
+stop_patience=5
+learning_rate=0.001
+val_interval=20
 
 # ── Real-Time Prediction (3_predict_realtime.py) ─────────────────────────────
 

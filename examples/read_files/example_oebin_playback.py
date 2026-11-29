@@ -1,23 +1,27 @@
-import time
 import argparse
-from pyoephys.io import get_example_oebin_path
+import time
+
 from pyoephys.interface import OEBinPlaybackClient
+from pyoephys.io._examples import get_example_oebin_path
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description="Playback OEBin file and stream via LSL.")
-    parser.add_argument("--file_path", type=str, default=get_example_oebin_path("gestures"), help="Path to the OEBin file or directory containing OEBin files")
-    parser.add_argument("--channels", nargs="+", default=None, help="Channels to stream (e.g., 0 1 2 3); None means all channels")
-    parser.add_argument("--block_size", type=int, default=32, help="Block size for streaming (default: 32)")
-    parser.add_argument("--stream_name", type=str, default="OEBinData", help="Name of the LSL stream (default: 'OEBinData')")
-    parser.add_argument("--stream_type", type=str, default="EMG", help="Type of the LSL stream (default: 'EMG')")
-    parser.add_argument("--loopback", action="store_true", help="Enable loopback mode (default: False)")
-    parser.add_argument("--enable_lsl", action="store_true", help="Enable LSL streaming (default: True)")
-    parser.add_argument("--verbose", action="store_true", help="Enable verbose output (default: False)")
+    parser.add_argument("--file_path", help="Path to a .oebin file or recording directory")
+    parser.add_argument("--channels", type=int, nargs="+", help="Zero-based channels in output order")
+    parser.add_argument("--block_size", type=int, default=32)
+    parser.add_argument("--stream_name", default="OEBinData")
+    parser.add_argument("--stream_type", default="EMG")
+    parser.add_argument("--loopback", action="store_true")
+    parser.add_argument("--enable_lsl", action="store_true", help="Publish the replay over LSL")
+    parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
+    file_path = args.file_path or get_example_oebin_path("gestures", strict=False)
+    if file_path is None:
+        parser.error("No bundled example recording found. Pass --file_path to a local recording.")
 
     client = OEBinPlaybackClient(
-        oebin_path=args.file_path,
+        oebin_path=file_path,
         channels=args.channels,
         block_size=args.block_size,
         stream_name=args.stream_name,
@@ -26,13 +30,16 @@ if __name__ == "__main__":
         enable_lsl=args.enable_lsl,
         verbose=args.verbose
     )
-    client.start()
-
     try:
-        while True:
+        client.start()
+        while client.is_running():
             time.sleep(0.25)
     except KeyboardInterrupt:
         print("Stopped by user.")
 
     finally:
         client.stop()
+
+
+if __name__ == "__main__":
+    main()
