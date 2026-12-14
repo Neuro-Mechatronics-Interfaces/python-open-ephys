@@ -25,8 +25,8 @@ def load_open_ephys_session(path: str | os.PathLike) -> Dict[str, Any]:
 
     Supported inputs:
       - .npz with keys {emg, timestamps, fs_hz} (preferred quick path)
+      - legacy .npz with keys {amplifier_data, t_amplifier, sample_rate}
       - CSV with a ``timestamp`` column and one column per channel
-      - .npz with keys {emg, timestamps, fs_hz} (preferred quick path)
       - folder/file with .oebin (+ binary 'continuous.dat' and 'timestamps.npy')
       - folder containing 'amplifier_data.npy' and 'timestamps.npy' and 'sample_rate.txt'
 
@@ -61,14 +61,34 @@ def load_open_ephys_session(path: str | os.PathLike) -> Dict[str, Any]:
         fs = round(1.0 / dt) if dt > 0 else 200.0
         return SessionData(y, t, fs, ch_cols).__dict__
 
-    # Case 1: NPZ convenience (emg/timestamps/fs_hz)
+    # Case 1: NPZ exports from LSL or Open Ephys/ZMQ capture
     if p.is_file() and p.suffix.lower() == ".npz":
-        z = np.load(p, allow_pickle=False)
-        y = np.asarray(z["emg"], dtype=np.float32)
-        t = np.asarray(z["timestamps"], dtype=np.float64)
-        fs = float(z["fs_hz"])
-        ch = [f"ch{i}" for i in range(y.shape[0])]
-        return SessionData(y, t, fs, ch).__dict__
+        with np.load(p, allow_pickle=False) as z:
+            for data_key, time_key, rate_key in (
+                ("emg", "timestamps", "fs_hz"),
+                ("amplifier_data", "t_amplifier", "sample_rate"),
+            ):
+                if {data_key, time_key, rate_key}.issubset(z.files):
+                    y = np.asarray(z[data_key], dtype=np.float32)
+                    t = np.asarray(z[time_key], dtype=np.float64)
+                    fs = float(z[rate_key])
+                    break
+            else:
+                raise ValueError(f"{p} does not contain a recognized set of NPZ recording fields.")
+            if y.ndim != 2 or t.shape != (y.shape[1],):
+                raise ValueError(f"{p} must contain channels by samples and one timestamp per sample.")
+            names = [f"ch{i}" for i in range(y.shape[0])]
+            if "channel_names" in z.files:
+                try:
+                    labels = z["channel_names"]
+                except ValueError as exc:
+                    # Older exports stored Python objects. Keep the numeric data usable.
+                    if "Object arrays cannot be loaded" not in str(exc):
+                        raise
+                else:
+                    if labels.shape == (y.shape[0],) and labels.dtype.kind in "SU":
+                        names = labels.astype(str).tolist()
+        return SessionData(y, t, fs, names).__dict__
 
     # Case 2: 'simple' folder with pre-extracted arrays
     if p.is_dir():
@@ -83,13 +103,15 @@ def load_open_ephys_session(path: str | os.PathLike) -> Dict[str, Any]:
             return SessionData(y, t, fs, ch).__dict__
 
     # Case 3: OEBin
-    oebins = find_oebin_files(p if p.is_dir() else p.parent)
-    if not oebins:
+    if p.is_file() and p.suffix.lower() == ".oebin":
+        oebin = p
+    elif p.is_dir() and (oebins := sorted(find_oebin_files(p))):
+        oebin = oebins[0]
+    else:
         raise FileNotFoundError(
             f"Could not find a supported session at: {p}. "
             "Provide a .npz (emg/timestamps/fs_hz) or a folder with .oebin + binary files."
         )
-    oebin = oebins[0]
     meta = _load_oebin_meta(oebin)
 
     stream = _pick_continuous_stream(meta)
@@ -102,6 +124,8 @@ def load_open_ephys_session(path: str | os.PathLike) -> Dict[str, Any]:
         or stream.get("rate")
         or meta.get("sample_rate", 0.0)
     )
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError(f"Invalid sample rate in {oebin}: {fs}")
     channels_meta = stream.get("channels") or stream.get("source_channels") or []
     channel_names = [
         c.get("channel_name") or c.get("name") or f"ch{i}"
@@ -122,37 +146,43 @@ def load_open_ephys_session(path: str | os.PathLike) -> Dict[str, Any]:
 
     if not dat.exists():
         raise FileNotFoundError("continuous.dat not found under session directory.")
-    # timestamps are optional; we can synthesize if missing
-    have_ts = ts.exists()
+    if dat.stat().st_size % np.dtype("<i2").itemsize:
+        raise ValueError(f"{dat} ends with an incomplete int16 sample.")
+    t = None
+    if ts.exists():
+        t = np.load(ts)
+        if t.ndim == 2 and 1 in t.shape:
+            t = t.reshape(-1)
+        if t.ndim != 1:
+            raise ValueError(f"{ts} must contain a one-dimensional timestamp vector.")
 
     # Read int16 interleaved -> (S, C) -> transpose to (C, S)
     raw = np.fromfile(dat, dtype="<i2")
-    n_channels = _resolve_channel_count(raw.size, listed_channels, declared_channels)
+    n_channels = _resolve_channel_count(raw.size, listed_channels, declared_channels, None if t is None else t.size)
     samples = raw.size // n_channels
     y_i16 = raw.reshape(samples, n_channels)
     # Scale to microvolts using bitVolts if available, else 0.195 µV/count
-    bitvolts = _extract_bitvolts(channels_meta, default_uv_per_count=0.195)
+    bitvolts = _extract_bitvolts(channels_meta, n_channels, default_uv_per_count=0.195)
     y = (y_i16 * bitvolts[None, :]).astype(np.float32)  # (S, C)
     y = y.T  # (C, S)
 
-    if have_ts:
-        t = _normalize_timestamps(np.load(ts).astype(np.float64), fs)
-        if t.ndim != 1 or t.size != samples:
-            raise ValueError("timestamps.npy has wrong shape.")
+    if t is not None:
+        if t.size != samples:
+            raise ValueError(f"{ts} has {t.size} timestamps for {samples} samples.")
+        t = _normalize_timestamps(t, fs)
     else:
         # Synthesize strictly monotonic timestamps
         t0 = 0.0
         t = t0 + np.arange(samples, dtype=np.float64) / fs
 
-    # If channel_names length mismatches, fix it
-    if len(channel_names) != n_channels:
-        channel_names = [f"ch{i}" for i in range(n_channels)]
+    channel_names = channel_names[:n_channels]
+    channel_names.extend(f"ch{i}" for i in range(len(channel_names), n_channels))
 
     return SessionData(y, t, fs, channel_names).__dict__
 
 
 def _resolve_channel_count(
-    total_samples: int, listed_channels: int, declared_channels: int
+    total_samples: int, listed_channels: int, declared_channels: int, timestamp_count: int | None
 ) -> int:
     """
     Determine how many interleaved channels are in continuous.dat.
@@ -162,12 +192,17 @@ def _resolve_channel_count(
     preferred over the redundant ``num_channels``/``channel_count`` field, which
     is occasionally off by a channel (e.g. it counts an aux/sync channel that was
     not actually written to disk). Candidates are validated against the real file
-    size and the first one that divides it evenly wins.
+    size, using the timestamp count to break ties when available.
     """
     candidates: List[int] = []
     for c in (listed_channels, declared_channels):
         if c and c > 0 and c not in candidates:
             candidates.append(c)
+
+    if timestamp_count:
+        for c in candidates:
+            if timestamp_count * c == total_samples:
+                return c
 
     for c in candidates:
         if total_samples % c == 0:
@@ -296,23 +331,19 @@ def _normalize_timestamps(timestamps: np.ndarray, fs: float) -> np.ndarray:
 
 
 def _extract_bitvolts(
-    channels_meta: List[dict], default_uv_per_count: float = 0.195
+    channels_meta: List[dict], n_channels: int, default_uv_per_count: float = 0.195
 ) -> np.ndarray:
-    uv = []
-    for ch in channels_meta:
+    uv = np.full(n_channels, default_uv_per_count, dtype=np.float32)
+    for i, ch in enumerate(channels_meta[:n_channels]):
         bv = ch.get("bit_volts") or ch.get("bitVolts") or None
-        if bv is None:
-            uv.append(default_uv_per_count)
-        else:
+        if bv is not None:
             # bit_volts is in µV/count when units=="uV", otherwise assume V/count
             units = (ch.get("units") or "").strip().lower()
             if units in ("uv", "µv", "microvolts"):
-                uv.append(float(bv))  # already µV/count
+                uv[i] = float(bv)  # already µV/count
             else:
-                uv.append(float(bv) * 1e6)  # convert V/count → µV/count
-    if not uv:
-        return np.full((1,), default_uv_per_count, dtype=np.float32)
-    return np.asarray(uv, dtype=np.float32)
+                uv[i] = float(bv) * 1e6  # convert V/count → µV/count
+    return uv
 
 
 # import os

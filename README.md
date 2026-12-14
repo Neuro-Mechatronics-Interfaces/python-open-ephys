@@ -85,7 +85,7 @@ The real-time viewer connects to the Open Ephys ZMQ Interface plugin:
 ```bash
 python -m pyoephys.applications._realtime_viewer \
   --host 127.0.0.1 \
-  --channels 0:8
+  --channels 0 1 2 3 4 5 6 7
 ```
 
 For programmatic interfaces, see `pyoephys.interface.ZMQClient` and
@@ -100,8 +100,20 @@ pyoephys-lsl2npz --help
 pyoephys-playback --help
 ```
 
-The corresponding examples and LSL utilities are in
-[`examples/interface/lsl/`](examples/interface/lsl/).
+To play a local Open Ephys recording, pass the `.oebin` file or its recording
+folder. The recording's binary data must be present alongside its metadata.
+Both commands below publish an LSL stream named `EMG` by default.
+
+```bash
+pyoephys-playback --oebin "path/to/structure.oebin"
+python examples/read_files/example_oebin_playback.py --oebin "path/to/structure.oebin"
+```
+
+Run the script from the repository root using the same Python environment where
+you installed `python-oephys`. Add `--no_lsl --verbose` to verify playback locally
+without publishing a stream. The repository checkout does not bundle a recording.
+See [`examples/interface/lsl/`](examples/interface/lsl/) for replay-and-capture and
+other LSL examples.
 
 ## Examples
 

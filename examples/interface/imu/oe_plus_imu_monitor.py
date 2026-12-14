@@ -7,10 +7,7 @@ import argparse
 import time
 from typing import Dict
 
-# Expect zmq_client.py (the class we built) and sleeveimu.py (your IMU client) on PYTHONPATH
-# Package imports
-from pyoephys.interface import ZMQClient
-import sleeveimu as imu
+from _zmq_input import ZMQClient
 from sleeveimu import SleeveIMUClient
 
 
@@ -21,7 +18,7 @@ def main():
     ap.add_argument("--buffer-seconds", type=float, default=10.0, help="Per-channel ring buffer duration (s)")
     ap.add_argument("--rcvhwm", type=int, default=50000, help="SUB socket RCVHWM (increase for burst tolerance)")
     ap.add_argument("--rcvbuf", type=int, default=4_194_304, help="OS receive buffer hint (ZMQ_RCVBUF bytes)")
-    ap.add_argument("--conflate", action="store_true", help="Keep only latest message (hides drops; lowest latency)")
+    ap.add_argument("--conflate", action="store_true", help=argparse.SUPPRESS)
     # IMU
     ap.add_argument("--imu-host", default="192.168.4.1", help="Sleeve IMU host (Pico W IP or hostname)")
     ap.add_argument("--imu-port", type=int, default=5555, help="Sleeve IMU port")
@@ -40,18 +37,18 @@ def main():
         conflate=args.conflate,
         rcvbuf_bytes=args.rcvbuf,
     )
-    zmq.start()
-    zmq.gui.start_acquisition()
-
-    # Start IMU client
-    imu = SleeveIMUClient(host=args.imu_host, port=args.imu_port, transport=args.imu_transport, auto_start=True)
-    imu.wait_connected(timeout=3.0)
-
-    print(f"[run] ZMQ -> {args.oe_endpoint} (rcvhwm={args.rcvhwm}, conflate={args.conflate}) | "
-          f"IMU -> {args.imu_transport}@{args.imu_host}:{args.imu_port}")
-    print("[run] Ctrl+C to stop")
-
+    imu = SleeveIMUClient(host=args.imu_host, port=args.imu_port, transport=args.imu_transport)
+    acquired = False
     try:
+        zmq.start()
+        zmq.gui.start_acquisition()
+        acquired = True
+        imu.start()
+        imu.wait_connected(timeout=3.0)
+
+        print(f"[run] ZMQ -> {args.oe_endpoint} (rcvhwm={args.rcvhwm}) | "
+              f"IMU -> {args.imu_transport}@{args.imu_host}:{args.imu_port}")
+        print("[run] Ctrl+C to stop")
         while True:
             time.sleep(args.print_interval)
 
@@ -84,7 +81,8 @@ def main():
             imu.stop()
         finally:
             zmq.stop()
-            zmq.gui.stop_acquisition()
+            if acquired:
+                zmq.gui.stop_acquisition()
 
 
 if __name__ == "__main__":

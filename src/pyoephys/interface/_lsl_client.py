@@ -305,6 +305,9 @@ class LSLClient:
         self._stop.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=timeout)
+        if self._inlet is not None and not (self._thread and self._thread.is_alive()):
+            self._inlet.close_stream()
+            self._inlet = None
         if self.verbose:
             log.info("LSL client stopped.")
 

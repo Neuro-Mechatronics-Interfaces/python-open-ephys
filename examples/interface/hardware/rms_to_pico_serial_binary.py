@@ -111,7 +111,7 @@ def main():
     ap.add_argument("--downsample", type=int, default=1)
     ap.add_argument("--gain", type=float, default=1.0)
     ap.add_argument("--clamp", type=float, default=1.0)
-    ap.add_argument("--brightness", type=str, default=None, help="e.g., 0.4 or 40% (sent once as ASCII)")
+    ap.add_argument("--brightness", type=str, default=None, help="e.g., 0.4 or 40%% (sent once as ASCII)")
     ap.add_argument("--pixels", type=int, default=None, help="send 'pixels:N' once (ASCII)")
     ap.add_argument("--host_ip", type=str, default="127.0.0.1")
     ap.add_argument("--data_port", type=str, default="5556")

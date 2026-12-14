@@ -6,7 +6,7 @@ from ._gui_events import Event, Spike
 from ._device import OpenEphysDevice
 from ._zmq_client import ZMQClient, NotReadyError
 from ._playback_client import OEBinPlaybackClient, playback_cli
-from ._lsl_client import LSLClient
+from ._lsl_client import LSLClient, NotReadyError as LSLNotReadyError
 
 __all__ = [
     "GUIClient",
@@ -17,4 +17,5 @@ __all__ = [
     "OEBinPlaybackClient",
     "playback_cli",
     "LSLClient",
+    "LSLNotReadyError",
 ]

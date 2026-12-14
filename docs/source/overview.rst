@@ -35,12 +35,11 @@ Quick start
 .. code-block:: python
 
    from pyoephys.io import load_open_ephys_session
-   from pyoephys.processing import filter_emg
+   from pyoephys.processing import bandpass_filter
 
    session = load_open_ephys_session("path/to/recording.oebin")
-   filtered = filter_emg(
+   filtered = bandpass_filter(
        session["amplifier_data"],
-       filter_type="bandpass",
        lowcut=10,
        highcut=500,
        fs=session["sample_rate"],

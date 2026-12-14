@@ -178,6 +178,51 @@ def test_load_session_prefers_stream_local_files(tmp_path):
     np.testing.assert_allclose(session["t_amplifier"], np.array([0.01, 0.011]))
 
 
+def test_load_session_uses_explicit_metadata_file(tmp_path):
+    metadata = {"sample_rate": 1000, "num_channels": 1}
+    _write_oebin_session(tmp_path, {"continuous": [metadata]})
+    requested = tmp_path / "other.oebin"
+    requested.write_text(json.dumps({"continuous": [{**metadata, "sample_rate": 2000}]}), encoding="utf-8")
+    np.array([1, 2], dtype="<i2").tofile(tmp_path / "continuous.dat")
+
+    session = load_open_ephys_session(requested)
+    assert session["sample_rate"] == 2000
+    np.testing.assert_allclose(session["t_amplifier"], [0, 0.0005])
+    with pytest.raises(FileNotFoundError, match="missing.oebin"):
+        load_open_ephys_session(tmp_path / "missing.oebin")
+
+
+def test_load_session_uses_timestamps_to_disambiguate_partial_channel_metadata(tmp_path):
+    oebin = _write_oebin_session(tmp_path, {"continuous": [{
+        "sample_rate": 1000,
+        "num_channels": 3,
+        "channels": [
+            {"channel_name": "A", "bit_volts": 1, "units": "uV"},
+            {"channel_name": "B", "bit_volts": 2, "units": "uV"},
+        ],
+    }]})
+    _write_continuous_block(tmp_path, [[3, 4, 5], [6, 7, 8]], [0, 0.001])
+
+    session = load_open_ephys_session(oebin)
+    assert session["channel_names"] == ["A", "B", "ch2"]
+    np.testing.assert_allclose(session["amplifier_data"], [[3, 6], [8, 14], [0.975, 1.56]])
+
+
+@pytest.mark.parametrize("name_dtype", [str, object])
+def test_load_session_reopens_legacy_npz_exports(tmp_path, name_dtype):
+    path = tmp_path / "export.npz"
+    data = np.arange(6, dtype=np.float32).reshape(2, 3)
+    timestamps = np.arange(3) / 1000
+    np.savez(path, amplifier_data=data, t_amplifier=timestamps, sample_rate=1000,
+             channel_names=np.array(["EMG A", "EMG B"], dtype=name_dtype))
+
+    session = load_open_ephys_session(path)
+    assert session["sample_rate"] == 1000
+    np.testing.assert_array_equal(session["amplifier_data"], data)
+    np.testing.assert_array_equal(session["t_amplifier"], timestamps)
+    assert session["channel_names"] == (["EMG A", "EMG B"] if name_dtype is str else ["ch0", "ch1"])
+
+
 def test_load_session_recovers_from_off_by_one_num_channels(tmp_path):
     # Regression: .oebin declares num_channels that disagrees with the actual
     # `channels` array and recorded data (e.g. 136 declared vs 135 written).

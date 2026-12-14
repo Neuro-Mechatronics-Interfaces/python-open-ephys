@@ -8,13 +8,14 @@ Supports Real-Time Inference with PyTorch models.
 import sys
 import argparse
 import numpy as np
+# Initialize PyTorch before Qt so its DLLs load on Windows.
+import torch
 import pyqtgraph as pg
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QSpinBox, QCheckBox, QFileDialog, QProgressBar
 )
 from PyQt5.QtCore import QTimer, Qt
-import torch
 from pyoephys.ml import EMGClassifierCNNLSTM
 
 from pyoephys.interface import ZMQClient, NotReadyError

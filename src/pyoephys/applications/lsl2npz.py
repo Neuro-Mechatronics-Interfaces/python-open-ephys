@@ -7,7 +7,7 @@ from typing import Optional
 
 import numpy as np
 
-from pyoephys.interface import LSLClient, NotReadyError
+from pyoephys.interface import LSLClient, LSLNotReadyError
 from pyoephys.logging import configure
 
 
@@ -20,6 +20,10 @@ def lsl2npz_cli(argv: Optional[list[str]] = None) -> None:
     ap.add_argument("--timeout", type=float, default=5.0, help="Resolve timeout")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args(argv)
+    if not np.isfinite(args.duration) or args.duration <= 0:
+        ap.error("--duration must be positive and finite")
+    if not np.isfinite(args.timeout) or args.timeout <= 0:
+        ap.error("--timeout must be positive and finite")
 
     configure("INFO" if args.verbose else "WARNING")
 
@@ -30,17 +34,17 @@ def lsl2npz_cli(argv: Optional[list[str]] = None) -> None:
         buffer_seconds=max(args.duration * 1.2, 10.0),
         verbose=args.verbose,
     )
-    client.start()
-    t0 = time.time()
-
     try:
-        while time.time() - t0 < args.duration:
-            time.sleep(0.1)
+        client.start()
+        if not client.ready_event.wait(timeout=args.timeout):
+            raise SystemExit("No data received from LSL stream.")
+        time.sleep(args.duration)
         # pull everything we have
         y, t = client.get_window(args.duration + 1.0)
-    except NotReadyError:
-        client.stop()
+    except LSLNotReadyError:
         raise SystemExit("No data received from LSL stream.")
+    except TimeoutError as exc:
+        raise SystemExit(str(exc)) from exc
     finally:
         client.stop()
 

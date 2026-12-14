@@ -122,7 +122,7 @@ def capture_same_length_from_gui(
         oebin_or_dir: str, http_ip: str = "127.0.0.1", data_port: str = "5556", heartbeat_port: str | None = None,
         safety_margin_s: float = 2.0, ready_timeout_s: float = 5.0, collect_timeout_s: float = 420.0, verbose: bool = True):
 
-    sess = load_open_ephys_session(oebin_or_dir, verbose=verbose)
+    sess = load_open_ephys_session(oebin_or_dir)
     Y_ref = sess["amplifier_data"]
     t_ref = sess["t_amplifier"]
     fs = float(sess["sample_rate"])

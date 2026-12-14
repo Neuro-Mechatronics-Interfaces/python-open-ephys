@@ -8,7 +8,7 @@ Features
 - Parses Open Ephys GUI ZMQ frames (header JSON in frame[1], float32 payload in frame[2]).
 - Keeps a per-channel circular (ring) buffer sized by buffer_seconds * sample_rate.
 - Fast "latest" reads: get_latest(n) or get_latest_window(seconds).
-- Optional CONFLATE (latest-only) mode and tunable RCVHWM/RCVBUF.
+- Tunable RCVHWM/RCVBUF.
 - Stats: message rate, channel-sample rate, bytes/sec, per-channel drop counts (sequence gaps).
 
 Dependencies
@@ -123,7 +123,7 @@ class ZMQClient:
     rcvhwm : int
         ZMQ RCVHWM (high-water mark). Increase for burst tolerance (e.g., 20000 - 50000).
     conflate : bool
-        If True, enable ZMQ.CONFLATE (keep only latest message). Useful for "latest-only" apps. Hides drops.
+        Legacy option. Open Ephys multipart frames require queued receives.
     rcvbuf_bytes : Optional[int]
         Optional OS receive buffer hint (ZMQ_RCVBUF). None = don't set.
     poll_timeout_ms : int
@@ -150,7 +150,8 @@ class ZMQClient:
         self.sample_rate = float(sample_rate_hint)  # updated from stream on first header
         self.expected_channels = int(expected_channels)
         self.rcvhwm = int(rcvhwm)
-        self.conflate = bool(conflate)
+        if conflate:
+            raise ValueError("Open Ephys multipart frames require queued receives. Omit --conflate.")
         self.rcvbuf_bytes = rcvbuf_bytes
         self.poll_timeout_ms = int(poll_timeout_ms)
 
@@ -202,11 +203,6 @@ class ZMQClient:
 
         # SUB options
         self._sub.setsockopt(zmq.RCVHWM, self.rcvhwm)
-        if self.conflate:
-            try:
-                self._sub.setsockopt(zmq.CONFLATE, 1)
-            except Exception:
-                pass
         if self.rcvbuf_bytes is not None:
             try:
                 self._sub.setsockopt(zmq.RCVBUF, int(self.rcvbuf_bytes))
@@ -402,7 +398,7 @@ if __name__ == "__main__":
     ap.add_argument("--buffer-seconds", type=float, default=10.0)
     ap.add_argument("--rcvhwm", type=int, default=20000)
     ap.add_argument("--rcvbuf", type=int, default=4_194_304, help="ZMQ_RCVBUF hint in bytes (default 4MiB)")
-    ap.add_argument("--conflate", action="store_true")
+    ap.add_argument("--conflate", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--print-interval", type=float, default=2.0)
     ap.add_argument("--window-sec", type=float, default=1.0, help="Fetch this many seconds on each print")
     args = ap.parse_args()
@@ -416,7 +412,7 @@ if __name__ == "__main__":
         rcvbuf_bytes=args.rcvbuf,
     )
     client.start()
-    print(f"[zmq] SUB -> {args.endpoint} conflate={args.conflate} rcvhwm={args.rcvhwm} rcvbuf={args.rcvbuf}")
+    print(f"[zmq] SUB -> {args.endpoint} rcvhwm={args.rcvhwm} rcvbuf={args.rcvbuf}")
 
     try:
         while True:

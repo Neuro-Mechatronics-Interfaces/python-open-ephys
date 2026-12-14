@@ -6,12 +6,11 @@ import argparse
 import csv
 import sys
 import time
-from typing import List, Dict
+from typing import List
 
 import numpy as np
 
-from pyoephys.interface import ZMQClient
-import sleeveimu
+from _zmq_input import ZMQClient
 from sleeveimu import SleeveIMUClient
 
 
@@ -66,9 +65,9 @@ def main():
     ap.add_argument("--rcvhwm", type=int, default=50000)
     ap.add_argument("--rcvbuf", type=int, default=4_194_304)
     ap.add_argument("--buffer-seconds", type=float, default=20.0)
-    ap.add_argument("--conflate", action="store_true")
+    ap.add_argument("--conflate", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--channels", default="all")
-    ap.add_argument("--auto-acq", action="store_true")
+    ap.add_argument("--auto-acq", action="store_true", help="Start and stop acquisition in the Open Ephys GUI")
     ap.add_argument("--imu-host", default="192.168.4.1")
     ap.add_argument("--imu-port", type=int, default=5555)
     ap.add_argument("--imu-transport", default="UDP", choices=["UDP", "TCP"])
@@ -84,19 +83,22 @@ def main():
         conflate=args.conflate,
         rcvbuf_bytes=args.rcvbuf,
     )
-    zmq.start()
-    zmq.gui.start_acquisition()
-
-    imu = SleeveIMUClient(host=args.imu_host, port=args.imu_port, transport=args.imu_transport, auto_start=True)
-    imu.wait_connected(timeout=3.0)
-
+    imu = SleeveIMUClient(host=args.imu_host, port=args.imu_port, transport=args.imu_transport)
     imu_times = []
     imu_r = []; imu_p = []; imu_y = []
 
-    stop_ts = time.time() + args.duration
-    print(f"[rec] Capturing for {args.duration:.2f} s")
+    acquired = False
     try:
-        while time.time() < stop_ts:
+        zmq.start()
+        if args.auto_acq:
+            zmq.gui.start_acquisition()
+            acquired = True
+        imu.start()
+        imu.wait_connected(timeout=3.0)
+
+        stop_ts = time.monotonic() + args.duration
+        print(f"[rec] Capturing for {args.duration:.2f} s")
+        while time.monotonic() < stop_ts:
             rpy = imu.get_rpy_deg()
             if rpy is not None:
                 r, p, y = rpy
@@ -104,8 +106,13 @@ def main():
             time.sleep(0.005)
     except KeyboardInterrupt:
         print("[rec] Aborted by user.")
-
-    zmq.gui.stop_acquisition()
+    finally:
+        try:
+            imu.stop()
+        finally:
+            zmq.stop()
+            if acquired:
+                zmq.gui.stop_acquisition()
 
     fs = float(zmq.sample_rate or 0.0)
     if fs <= 0:

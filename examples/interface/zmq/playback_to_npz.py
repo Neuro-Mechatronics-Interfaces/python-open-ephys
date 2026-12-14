@@ -256,7 +256,7 @@ def capture_and_save(
         amplifier_data=amplifier_data,
         sample_rate=np.array(sample_rate, dtype=np.float64),
         t_amplifier=t_amplifier,
-        channel_names=channel_names,
+        channel_names=np.asarray(channel_names, dtype=str),
     )
 
     if verbose:
@@ -294,7 +294,7 @@ def main():
     args = ap.parse_args()
 
     if args.file_path:
-        sess = load_oebin_file(args.file_path, verbose=False)
+        sess = load_oebin_file(args.file_path)
         S_ref = int(sess["amplifier_data"].shape[1])
         fs_ref = float(sess["sample_rate"])
         # Prefer OEBIN counts unless user explicitly provided overrides
